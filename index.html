@@ -10,12 +10,75 @@
             height: 100%;
             background: black;
             overflow: hidden;
+            font-family: Arial, sans-serif;
+            color: white;
         }
         #game {
             width: 100%;
             height: 100%;
         }
+        #access-box {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 90%;
+            max-width: 360px;
+            padding: 24px;
+            background: #141414;
+            border: 2px solid #d32f2f;
+            border-radius: 12px;
+            text-align: center;
+            z-index: 10000;
+            box-shadow: 0 0 25px rgba(0, 0, 0, 0.85);
+        }
+        #access-box h2 {
+            margin: 0 0 10px;
+            font-size: 20px;
+        }
+        #access-box p {
+            margin: 0 0 16px;
+            font-size: 14px;
+            color: #ccc;
+        }
+        #code-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px;
+            font-size: 18px;
+            letter-spacing: 2px;
+            text-align: center;
+            text-transform: uppercase;
+            border-radius: 8px;
+            border: 1px solid #555;
+            background: #222;
+            color: #fff;
+            margin-bottom: 12px;
+        }
+        #code-btn {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            background: #d32f2f;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        #code-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        #code-error {
+            display: none;
+            margin-top: 12px;
+            font-size: 13px;
+            color: #ff6b6b;
+        }
         #start-btn {
+            display: none;
             position: fixed;
             top: 50%;
             left: 50%;
@@ -44,11 +107,18 @@
     </style>
 </head>
 <body>
+    <div id="access-box">
+        <h2>Acceso Pokemon Rojo</h2>
+        <p>Ingresa tu código de 6 caracteres:</p>
+        <input id="code-input" type="text" maxlength="6" placeholder="Ej: 8K3M4F" autocomplete="off" />
+        <button id="code-btn" type="button">Validar código</button>
+        <div id="code-error"></div>
+    </div>
+
     <button id="start-btn" onclick="startGame()">▶ JUGAR</button>
     <div id="game" style="display:none;"></div>
 
     <script>
-        // Registro del Service Worker para habilitar el juego offline
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./sw.js')
@@ -71,6 +141,111 @@
             var script = document.createElement('script');
             script.src = "data/loader.js";
             document.body.appendChild(script);
+        }
+    </script>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getFirestore, doc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyC6TizPgyhRuqvznXXItPesIdukWtnCLfY",
+            authDomain: "poketienda-nfc.firebaseapp.com",
+            projectId: "poketienda-nfc",
+            storageBucket: "poketienda-nfc.firebasestorage.app",
+            messagingSenderId: "2913252367",
+            appId: "1:2913252367:web:6bd3c783cec3faa5c1f7a"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        const JUEGO_ID = "ROJO";
+        const STORAGE_KEY = `gbc_${JUEGO_ID.toLowerCase()}_acceso_ok`;
+        const SECRETO_INTERNO = "98";
+
+        const accessBox = document.getElementById("access-box");
+        const startBtn = document.getElementById("start-btn");
+        const codeInput = document.getElementById("code-input");
+        const codeBtn = document.getElementById("code-btn");
+        const codeError = document.getElementById("code-error");
+
+        async function calcularFirma2Chars(base, secreto) {
+            const data = new TextEncoder().encode(`${base}:${secreto}`);
+            const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+            const bytes = new Uint8Array(hashBuffer);
+            const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+            return hex.slice(0, 2);
+        }
+
+        async function esCodigoValido(codigo) {
+            const match = /^([0-9A-Z]{4})([0-9A-F]{2})$/.exec(codigo);
+            if (!match) return false;
+            const firmaEsperada = await calcularFirma2Chars(match[1], SECRETO_INTERNO);
+            return match[2] === firmaEsperada;
+        }
+
+        function habilitarBotonJugar() {
+            accessBox.style.display = "none";
+            startBtn.style.display = "block";
+        }
+
+        function mostrarError(msg) {
+            codeError.textContent = msg;
+            codeError.style.display = "block";
+        }
+
+        async function validarYQuemarCodigo() {
+            const codigo = codeInput.value.trim().toUpperCase();
+            codeError.style.display = "none";
+
+            const valido = await esCodigoValido(codigo);
+            if (!valido) {
+                mostrarError("Código incorrecto. Revisa e inténtalo de nuevo.");
+                return;
+            }
+
+            codeBtn.disabled = true;
+            codeBtn.textContent = "Validando...";
+
+            const docRef = doc(db, "codigos_usados", codigo);
+
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const snap = await transaction.get(docRef);
+                    if (snap.exists()) {
+                        throw new Error("YA_USADO");
+                    }
+                    transaction.set(docRef, {
+                        usado: true,
+                        canjeadoEn: JUEGO_ID,
+                        fechaCanje: serverTimestamp()
+                    });
+                });
+
+                localStorage.setItem(STORAGE_KEY, "ok");
+                habilitarBotonJugar();
+            } catch (error) {
+                if (error.message === "YA_USADO") {
+                    mostrarError("Este código ya fue utilizado.");
+                } else {
+                    mostrarError("Error al validar el código. Verifica Firestore o conexión.");
+                }
+            } finally {
+                codeBtn.disabled = false;
+                codeBtn.textContent = "Validar código";
+            }
+        }
+
+        codeBtn.addEventListener("click", validarYQuemarCodigo);
+        codeInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") validarYQuemarCodigo();
+        });
+
+        if (localStorage.getItem(STORAGE_KEY) === "ok") {
+            habilitarBotonJugar();
+        } else {
+            accessBox.style.display = "block";
         }
     </script>
 </body>
