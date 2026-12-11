@@ -17,6 +17,10 @@
             width: 100%;
             height: 100%;
         }
+        /* Contraste para botones e íconos del emulador sobre fondos claros */
+        #game svg {
+            filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.95)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9));
+        }
         #access-box {
             display: none;
             position: fixed;
@@ -127,9 +131,36 @@
             });
         }
 
+        function estilizarBotonMenuEmulador() {
+            const gameEl = document.getElementById("game");
+            if (!gameEl) return;
+
+            const aplicarEstilo = (el) => {
+                if (el.dataset.menuEstilizado === "1") return;
+                const label = (el.getAttribute("aria-label") || el.title || "").toLowerCase();
+                const tieneSvg = Boolean(el.querySelector("svg"));
+                if (label.includes("menu") || label.includes("menú") || label.includes("settings") || tieneSvg) {
+                    el.style.backgroundColor = "rgba(20, 20, 20, 0.82)";
+                    el.style.border = "1.5px solid rgba(255, 255, 255, 0.85)";
+                    el.style.borderRadius = "8px";
+                    el.style.boxShadow = "0 2px 8px rgba(0, 0, 0, 0.65)";
+                    el.style.color = "#ffffff";
+                    el.dataset.menuEstilizado = "1";
+                }
+            };
+
+            gameEl.querySelectorAll("button, [role='button']").forEach(aplicarEstilo);
+
+            const observer = new MutationObserver(() => {
+                gameEl.querySelectorAll("button, [role='button']").forEach(aplicarEstilo);
+            });
+            observer.observe(gameEl, { childList: true, subtree: true });
+        }
+
         function startGame() {
             document.getElementById('start-btn').style.display = 'none';
             document.getElementById('game').style.display = 'block';
+            estilizarBotonMenuEmulador();
 
             window.EJS_player = "#game";
             window.EJS_gameUrl = "rojo.gbc";
